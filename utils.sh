@@ -424,9 +424,19 @@ dl_apkmirror() {
 
 	if [ "$arch" = "arm-v7a" ]; then arch="armeabi-v7a"; fi
 	local resp node app_table apkmname dlurl=""
-	apkmname=$($HTMLQ "h1.marginZero" --text <<<"$__APKMIRROR_RESP__")
-	apkmname="${apkmname,,}" apkmname="${apkmname// /-}" apkmname="${apkmname//[^a-z0-9-]/}"
-	url="${url}/${apkmname}-${version//./-}-release/"
+	local vslug="${version//./-}" apkm_path="${url#https://www.apkmirror.com}" rel_path=""
+	apkm_path="${apkm_path%/}"
+	rel_path=$(grep -oE "${apkm_path}/[a-z0-9-]*-${vslug}-release/" <<<"$__APKMIRROR_RESP__" | head -n1) || :
+	if [ -z "$rel_path" ]; then
+		rel_path=$(req "https://www.apkmirror.com/uploads/?appcategory=${__APKMIRROR_CAT__}" - | grep -oE "${apkm_path}/[a-z0-9-]*-${vslug}-release/" | head -n1) || :
+	fi
+	if [ -n "$rel_path" ]; then
+		url="https://www.apkmirror.com${rel_path}"
+	else
+		apkmname=$($HTMLQ "h1.marginZero" --text <<<"$__APKMIRROR_RESP__")
+		apkmname="${apkmname,,}" apkmname="${apkmname// /-}" apkmname="${apkmname//[^a-z0-9-]/}"
+		url="${url}/${apkmname}-${version//./-}-release/"
+	fi
 	resp=$(req "$url" -) || return 1
 	node=$($HTMLQ "div.table-row.headerFont:nth-last-child(1)" -r "span:nth-child(n+3)" <<<"$resp")
 	if [ "$node" ]; then

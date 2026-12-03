@@ -342,6 +342,38 @@ jobs:
                   return None
               return text.replace(CONFIG_ASSET_OLD, CONFIG_ASSET_NEW), "first release asset used"
 
+          APKM_NAME_BLOCK = re.compile(
+              r'(?P<ind>[ \t]*)apkmname=\$\(\$HTMLQ "h1\.marginZero" --text <<<"\$__APKMIRROR_RESP__"\)\n'
+              r'[ \t]*apkmname="\$\{apkmname,,\}"[^\n]*\n'
+              r'[ \t]*url="\$\{url\}/\$\{apkmname\}-\$\{version//\./-\}-release/"\n'
+          )
+
+          APKM_LOOKUP = (
+              '@I@local vslug="${version//./-}" apkm_path="${url#https://www.apkmirror.com}" rel_path=""\n'
+              '@I@apkm_path="${apkm_path%/}"\n'
+              '@I@rel_path=$(grep -oE "${apkm_path}/[a-z0-9-]*-${vslug}-release/" <<<"$__APKMIRROR_RESP__" | head -n1) || :\n'
+              '@I@if [ -z "$rel_path" ]; then\n'
+              '@I@\trel_path=$(req "https://www.apkmirror.com/uploads/?appcategory=${__APKMIRROR_CAT__}" - | grep -oE "${apkm_path}/[a-z0-9-]*-${vslug}-release/" | head -n1) || :\n'
+              '@I@fi\n'
+              '@I@if [ -n "$rel_path" ]; then\n'
+              '@I@\turl="https://www.apkmirror.com${rel_path}"\n'
+              '@I@else\n'
+              '@I@\tapkmname=$($HTMLQ "h1.marginZero" --text <<<"$__APKMIRROR_RESP__")\n'
+              '@I@\tapkmname="${apkmname,,}" apkmname="${apkmname// /-}" apkmname="${apkmname//[^a-z0-9-]/}"\n'
+              '@I@\turl="${url}/${apkmname}-${version//./-}-release/"\n'
+              '@I@fi\n'
+          )
+
+
+          def apkmirror_release_lookup(text):
+              if "apkm_path=" in text:
+                  return text, "already applied"
+              m = APKM_NAME_BLOCK.search(text)
+              if not m:
+                  return None
+              new = APKM_LOOKUP.replace("@I@", m.group("ind"))
+              return text[: m.start()] + new + text[m.end():], "release url read from the app page"
+
 
           PATCHES = [
               ("Default patches source", "build.sh", set_default("DEF_PATCHES_SRC", PATCHES_SRC), True),
@@ -351,6 +383,7 @@ jobs:
               ("Changelog links and patches release notes", "build.sh", changelog, False),
               ("Force APK-only mode", "utils.sh", force_apk_mode, False),
               ("Config update: use first release asset", "utils.sh", config_update_first_asset, False),
+              ("APKMirror: release URL read from app page", "utils.sh", apkmirror_release_lookup, False),
               ("CI: last build read from latest release", CI_YML, use_release_body, True),
               ("CI: schedule", CI_YML, set_cron, False),
               ("Build: last build read from latest release", BUILD_YML, use_release_body, False),
